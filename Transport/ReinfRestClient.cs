@@ -78,25 +78,26 @@ namespace REINFSignerPedroV2.Transport
             return protocolo;
         }
 
-        public static async Task<string> ConsultarAsync(string protocolo, X509Certificate2 cert, bool producao, IAppLogger log)
+        public static async Task<string> ConsultarAsync(
+            string protocolo, X509Certificate2 cert, bool producao, IAppLogger? log = null)
         {
             var baseUrl = BaseUrl(producao);
             using var http = CreateClient(cert);
 
             // caminho principal
             var url1 = $"{baseUrl}/consulta/lotes/{Uri.EscapeDataString(protocolo)}";
-            log.Debug($"GET {url1} …");
+            log?.Debug($"GET {url1} …");
             var resp1 = await http.GetAsync(url1).ConfigureAwait(false);
             var body1 = await resp1.Content.ReadAsStringAsync().ConfigureAwait(false);
-            log.Debug($"HTTP {(int)resp1.StatusCode} {resp1.ReasonPhrase}");
+            log?.Debug($"HTTP {(int)resp1.StatusCode} {resp1.ReasonPhrase}");
             if (resp1.IsSuccessStatusCode) return body1;
 
             // fallback com querystring
             var url2 = $"{baseUrl}/consulta/lotes?protocolo={Uri.EscapeDataString(protocolo)}";
-            log.Debug($"GET {url2} …");
+            log?.Debug($"GET {url2} …");
             var resp2 = await http.GetAsync(url2).ConfigureAwait(false);
             var body2 = await resp2.Content.ReadAsStringAsync().ConfigureAwait(false);
-            log.Debug($"HTTP {(int)resp2.StatusCode} {resp2.ReasonPhrase}");
+            log?.Debug($"HTTP {(int)resp2.StatusCode} {resp2.ReasonPhrase}");
             if (resp2.IsSuccessStatusCode) return body2;
 
             throw new Exception("Falha na consulta do lote. Veja o log.");
@@ -108,7 +109,7 @@ namespace REINFSignerPedroV2.Transport
             {
                 var doc = new XmlDocument { PreserveWhitespace = true };
                 doc.LoadXml(xml);
-                // cobre os nomes que já vimos retornarem
+                // cobre os nomes que já vimos retornaremsv
                 var n = doc.SelectSingleNode(
                     "//*[local-name()='protocoloEnvio' or local-name()='protocolo' or local-name()='protocoloLote' or local-name()='numeroProtocolo']");
                 return n?.InnerText?.Trim() ?? "";

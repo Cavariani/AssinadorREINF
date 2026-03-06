@@ -8,10 +8,51 @@ namespace REINFSignerPedroV2.Core
     {
         public static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
+        // === Remove invisíveis comuns do Excel (NBSP/ZWSP) e espaços “soltos”
+        public static string CleanInvisibles(string? s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Trim()
+                    .Replace('\u00A0', ' ')   // NBSP -> espaço normal
+                    .Replace("\u200B", "")    // ZWSP -> remove
+                    .Trim();
+        }
+
+        public static string? ToDateIso(string? input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return null;
+
+            if (DateTime.TryParse(input, new CultureInfo("pt-BR"), DateTimeStyles.None, out var dt) ||
+                DateTime.TryParse(input, CultureInfo.InvariantCulture, DateTimeStyles.None, out dt))
+            {
+                return dt.ToString("yyyy-MM-dd");
+            }
+
+            // Tenta serial Excel (OADate) com vírgula ou ponto
+            if (double.TryParse(input, NumberStyles.Any, CultureInfo.InvariantCulture, out var oa) ||
+                double.TryParse(input, NumberStyles.Any, PtBr, out oa))
+            {
+                try { return DateTime.FromOADate(oa).ToString("yyyy-MM-dd"); } catch { }
+            }
+
+            return null;
+        }
+
         public static DateTime ParseDate(string s)
         {
-            if (DateTime.TryParseExact(s?.Trim(), new[] { "dd/MM/yyyy", "yyyy-MM-dd" }, PtBr, DateTimeStyles.None, out var dt))
+            s = CleanInvisibles(s);
+
+            var formats = new[]
+            {
+                "dd/MM/yyyy", "yyyy-MM-dd",
+                "dd/MM/yyyy HH:mm:ss", "yyyy-MM-dd HH:mm:ss",
+                "M/d/yyyy", "M/d/yyyy HH:mm:ss",
+            };
+
+            if (DateTime.TryParseExact(s, formats, PtBr, DateTimeStyles.AllowWhiteSpaces, out var dt))
                 return dt;
+
+            // fallback: deixa o .NET decidir, mas com cultura pt-BR
             return DateTime.Parse(s!, PtBr);
         }
 
@@ -19,36 +60,63 @@ namespace REINFSignerPedroV2.Core
         /// Normaliza para "AAAA-MM".
         /// Aceita: "MM/YYYY", "YYYY/MM", "YYYY-M", "M-YYYY", "YYYY-MM", "MM-YYYY".
         /// </summary>
-        public static string ToYearMonth(string s)
+        public static string ToYearMonth(string? s)
         {
-            var t = s?.Trim();
+            var t = CleanInvisibles(s);
             if (string.IsNullOrWhiteSpace(t)) return "";
 
-            // uniformiza separador para '-'
-            t = t.Replace("/", "-");
+            t = t.Replace("/", "-").Replace(" ", "");
             var parts = t.Split('-', StringSplitOptions.RemoveEmptyEntries);
+
             if (parts.Length == 2)
             {
-                // Se o primeiro tem 4 dígitos -> AAAA-MM
-                if (parts[0].Length == 4 && int.TryParse(parts[0], out var y1) && int.TryParse(parts[1], out var m1) && m1 >= 1 && m1 <= 12)
+                // AAAA-MM
+                if (parts[0].Length == 4 &&
+                    int.TryParse(parts[0], out var y1) &&
+                    int.TryParse(parts[1], out var m1) && m1 is >= 1 and <= 12)
                     return $"{y1:D4}-{m1:D2}";
 
-                // Se o segundo tem 4 dígitos -> MM-AAAA
-                if (parts[1].Length == 4 && int.TryParse(parts[1], out var y2) && int.TryParse(parts[0], out var m2) && m2 >= 1 && m2 <= 12)
+                // MM-AAAA
+                if (parts[1].Length == 4 &&
+                    int.TryParse(parts[1], out var y2) &&
+                    int.TryParse(parts[0], out var m2) && m2 is >= 1 and <= 12)
                     return $"{y2:D4}-{m2:D2}";
             }
 
-            // fallback: se já está em "YYYY-MM" mas mês sem zero à esquerda
-            if (parts.Length == 2 && parts[0].Length == 4 && int.TryParse(parts[0], out var y) && int.TryParse(parts[1], out var m) && m >= 1 && m <= 12)
+            // fallback: se já parece "YYYY-MM"
+            if (parts.Length == 2 &&
+                parts[0].Length == 4 &&
+                int.TryParse(parts[0], out var y) &&
+                int.TryParse(parts[1], out var m) && m is >= 1 and <= 12)
                 return $"{y:D4}-{m:D2}";
 
-            return t; // não forçamos nada além disso
+            return t; // mantém como veio (NormalizeYearMonth decide se aceita)
+        }
+
+        // === Tenta normalizar para "YYYY-MM" (retorna "" se não der)
+        public static string NormalizeYearMonth(string? s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            try
+            {
+                var ym = ToYearMonth(s);
+                return (ym.Length == 7 && ym[4] == '-') ? ym : "";
+            }
+            catch { return ""; }
+        }
+
+        // === Tenta normalizar para "YYYY-MM-DD" (retorna "" se não der)
+        public static string NormalizeDate(string? s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            try { return ParseDate(s).ToString("yyyy-MM-dd"); }
+            catch { return ""; }
         }
 
         public static string FmtMoneyBR2(string s) => MoneyToBR(s, 2);
         public static string FmtPercBR4(string s) => MoneyToBR(s, 4);
 
-        public static string MoneyToBR(string s, int scale)
+        public static string MoneyToBR(string? s, int scale)
         {
             s = (s ?? "").Trim().Replace(" ", "");
             if (s.Count(ch => ch == ',') == 1 && s.Contains('.')) s = s.Replace(".", "");
@@ -71,20 +139,72 @@ namespace REINFSignerPedroV2.Core
             return null;
         }
 
-        // ParseUtil.cs
         public static byte? MapFciFlag(string? s)
         {
             if (string.IsNullOrWhiteSpace(s)) return null;
 
             s = s.Trim().ToUpperInvariant();
-            // valores aceitos
             if (s == "1" || s == "FCI") return 1;
             if (s == "2" || s == "SCP") return 2;
 
-            // qualquer outra coisa (inclui "0", "N", "NAO") => não envia o campo
-            return null;
+            return null; // outras entradas => não envia o campo
         }
 
-        public static string OnlyDigits(string s) => new string((s ?? "").Where(char.IsDigit).ToArray());
+        public static string OnlyDigits(string? s)
+            => new string((s ?? "").Where(char.IsDigit).ToArray());
+
+        // === Validadores de DV (CNPJ/CPF)
+        public static bool IsValidCnpj(string? s)
+        {
+            var c = OnlyDigits(s);
+            if (c.Length != 14) return false;
+            if (new string(c[0], 14) == c) return false;
+
+            int[] p1 = { 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+            int[] p2 = { 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+
+            int soma = 0;
+            for (int i = 0; i < 12; i++) soma += (c[i] - '0') * p1[i];
+            int r = soma % 11;
+            int d1 = r < 2 ? 0 : 11 - r;
+
+            soma = 0;
+            for (int i = 0; i < 13; i++) soma += ((i < 12 ? c[i] - '0' : d1) * p2[i]);
+            r = soma % 11;
+            int d2 = r < 2 ? 0 : 11 - r;
+
+            return (c[12] - '0') == d1 && (c[13] - '0') == d2;
+        }
+
+        public static bool IsValidCpf(string? s)
+        {
+            var c = OnlyDigits(s);
+            if (c.Length != 11) return false;
+            if (new string(c[0], 11) == c) return false;
+
+            int[] p1 = { 10, 9, 8, 7, 6, 5, 4, 3, 2 };
+            int[] p2 = { 11, 10, 9, 8, 7, 6, 5, 4, 3, 2 };
+
+            int soma = 0;
+            for (int i = 0; i < 9; i++) soma += (c[i] - '0') * p1[i];
+            int r = soma % 11;
+            int d1 = r < 2 ? 0 : 11 - r;
+
+            soma = 0;
+            for (int i = 0; i < 10; i++) soma += ((i < 9 ? c[i] - '0' : d1) * p2[i]);
+            r = soma % 11;
+            int d2 = r < 2 ? 0 : 11 - r;
+
+            return (c[9] - '0') == d1 && (c[10] - '0') == d2;
+        }
+
+        // === NOVO: normalização consistente do campo DARF/Grupo/Guia para uso em chave/agrupamento
+        public static string NormalizeDarfTag(string? s)
+        {
+            var t = CleanInvisibles(s)?.Replace("|", "/") ?? "";
+            if (t.Length == 0) return "";
+            var d = OnlyDigits(t);
+            return d.Length > 0 ? d : t;
+        }
     }
 }

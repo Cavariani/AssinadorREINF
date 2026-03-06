@@ -12,7 +12,7 @@ namespace REINFSignerPedroV2.Core
         void Debug(string msg);
         void Warn(string msg);
         void Error(string msg);
-        void Success(string msg); // << ADICIONADO
+        void Success(string msg);
     }
 
     public sealed class RollingFileLogger : IAppLogger
@@ -27,13 +27,20 @@ namespace REINFSignerPedroV2.Core
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         }
 
+        private static string Clean(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Replace('\u00A0', ' ').Replace("\u200B", "");
+            return s.Trim();
+        }
+
         private void Write(string level, string msg)
         {
             lock (_lock)
             {
                 File.AppendAllText(
                     _file,
-                    $"[{DateTime.Now:HH:mm:ss.fff}] {level} {msg}{Environment.NewLine}",
+                    $"[{DateTime.Now:HH:mm}] {level} {Clean(msg)}{Environment.NewLine}",
                     Encoding.UTF8
                 );
             }
@@ -43,7 +50,7 @@ namespace REINFSignerPedroV2.Core
         public void Debug(string msg) => Write("DEBUG", msg);
         public void Warn(string msg) => Write("WARN ", msg);
         public void Error(string msg) => Write("ERROR", msg);
-        public void Success(string msg) => Write("SUCC ", msg); // << IMPLEMENTADO
+        public void Success(string msg) => Write("SUCC ", msg);
     }
 
     public sealed class WinFormsRichTextBoxLogger : IAppLogger
@@ -57,6 +64,20 @@ namespace REINFSignerPedroV2.Core
             _ctx = SynchronizationContext.Current;
         }
 
+        private static string Clean(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Replace('\u00A0', ' ').Replace("\u200B", "");
+            // evita quebras gigantes na UI
+            if (s.Length > 800)
+            {
+                var head = s[..Math.Min(450, s.Length)];
+                var tail = s[^Math.Min(250, s.Length)..];
+                s = head + Environment.NewLine + "… (conteúdo encurtado) …" + Environment.NewLine + tail;
+            }
+            return s.Trim();
+        }
+
         private void Append(string prefix, string msg)
         {
             void Do()
@@ -64,12 +85,12 @@ namespace REINFSignerPedroV2.Core
                 _rtb.SelectionColor = prefix switch
                 {
                     "ERROR" => Color.Firebrick,
-                    "WARN " => Color.DarkGoldenrod,
+                    "WARN " => Color.RoyalBlue,
                     "DEBUG" => Color.DimGray,
-                    "SUCC " => Color.ForestGreen, // << COR PARA SUCCESS
+                    "SUCC " => Color.ForestGreen,
                     _ => Color.Black
                 };
-                _rtb.AppendText($"[{DateTime.Now:HH:mm:ss.fff}] {prefix} {msg}{Environment.NewLine}");
+                _rtb.AppendText($"[{DateTime.Now:HH:mm}] {prefix} {Clean(msg)}{Environment.NewLine}");
                 _rtb.SelectionColor = Color.Black;
                 _rtb.ScrollToCaret();
             }
@@ -81,6 +102,6 @@ namespace REINFSignerPedroV2.Core
         public void Debug(string msg) => Append("DEBUG", msg);
         public void Warn(string msg) => Append("WARN ", msg);
         public void Error(string msg) => Append("ERROR", msg);
-        public void Success(string msg) => Append("SUCC ", msg); // << IMPLEMENTADO
+        public void Success(string msg) => Append("SUCC ", msg);
     }
 }

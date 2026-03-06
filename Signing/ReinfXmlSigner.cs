@@ -188,6 +188,49 @@ namespace REINFSignerPedroV2.Signing
             return sx.CheckSignature();
         }
 
+
+        //METODO PARA O EVENTO R9000 (RETIFICAÇÃO - EXCLUSÃO)
+        public static string SignR9000(string unsignedXml, X509Certificate2 cert)
+        {
+            var doc = new XmlDocument { PreserveWhitespace = true };
+            doc.LoadXml(unsignedXml);
+
+            var evt = doc.SelectSingleNode(
+                "/*[local-name()='Reinf']/*[local-name()='evtExclusao']"
+            ) as XmlElement ?? throw new Exception("Elemento <evtExclusao> não encontrado.");
+
+            var id = evt.GetAttribute("id");
+            if (string.IsNullOrWhiteSpace(id))
+                id = evt.GetAttribute("Id");
+            if (string.IsNullOrWhiteSpace(id))
+                throw new Exception("evtExclusao sem atributo id.");
+
+            var root = doc.DocumentElement!;
+            var sx = new SignedXmlEx(doc) { SigningKey = cert.GetRSAPrivateKey() };
+            sx.KeyInfo = new KeyInfo();
+            AddX509LeafOnly(sx.KeyInfo, cert);
+
+            // Mesmos algoritmos do R-1000 (C14N inclusivo)
+            sx.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigCanonicalizationUrl;
+            sx.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+
+            var r = new Reference { Uri = "#" + id };
+            r.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+            r.AddTransform(new XmlDsigC14NTransform());
+            sx.AddReference(r);
+
+            sx.ComputeSignature();
+            root.AppendChild(doc.ImportNode(sx.GetXml(), true));
+            return doc.OuterXml;
+        }
+
+
+
+
+
+
+
+
         // ===== Recomputar digest (debug MS0017) =====
         public static bool TryRecomputeDigestForDebug(string signedXml, out string expected, out string calculated)
         {

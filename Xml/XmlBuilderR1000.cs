@@ -64,16 +64,22 @@ namespace REINFSignerPedroV2
             string? emailSoft = null
         )
         {
+            // ===== Normalizações e checagens amigáveis =====
             var nrInsc = ParseUtil.OnlyDigits(cnpj);
             if (!(nrInsc.Length == 8 || nrInsc.Length == 14))
-                throw new ArgumentException("CNPJ inválido (esperado 8 ou 14 dígitos).", nameof(cnpj));
+                throw new ArgumentException($"CNPJ inválido (esperado 8 ou 14 dígitos). Lido: '{cnpj}'", nameof(cnpj));
+            if (nrInsc.Length == 14 && !ParseUtil.IsValidCnpj(nrInsc))
+                throw new ArgumentException($"CNPJ inválido (dígitos verificadores). Lido: '{cnpj}'", nameof(cnpj));
 
-            var cpf = ParseUtil.OnlyDigits(cpfCtt ?? "");
-            if (!string.IsNullOrEmpty(cpf) && cpf.Length != 11)
-                throw new ArgumentException("CPF do contato deve ter 11 dígitos (ou ficar vazio).", nameof(cpfCtt));
-
+            // iniValid YYYY-MM (higieniza invisíveis)
+            iniValid = ParseUtil.ToYearMonth(ParseUtil.CleanInvisibles(iniValid));
             if (string.IsNullOrWhiteSpace(iniValid) || iniValid.Length != 7 || iniValid[4] != '-')
-                throw new ArgumentException("iniValid deve estar no formato YYYY-MM.", nameof(iniValid));
+                throw new ArgumentException($"iniValid deve estar no formato YYYY-MM. Lido: '{iniValid}'", nameof(iniValid));
+
+            // CPF contato (opcional): se vier, precisa de 11 dígitos com DV
+            var cpf = ParseUtil.OnlyDigits(cpfCtt ?? "");
+            if (!string.IsNullOrEmpty(cpf) && (!ParseUtil.IsValidCpf(cpf)))
+                throw new ArgumentException($"CPF do contato inválido (11 dígitos com DV). Lido: '{cpfCtt}'", nameof(cpfCtt));
 
             // Normaliza/Defaults dos indicadores (se vierem vazios)
             static string Def(string? v, string dflt) => string.IsNullOrWhiteSpace(v) ? dflt : v.Trim();
@@ -84,10 +90,17 @@ namespace REINFSignerPedroV2
             indAcordoIsenMulta = Def(ParseUtil.OnlyDigits(indAcordoIsenMulta), "0");
             indSitPJ = Def(ParseUtil.OnlyDigits(indSitPJ), "0");
 
+            // Telefones/e-mails limpos
             foneFixo = ParseUtil.OnlyDigits(foneFixo);
             foneCel = ParseUtil.OnlyDigits(foneCel);
             telefoneSoft = ParseUtil.OnlyDigits(telefoneSoft);
             cnpjSoftHouse = ParseUtil.OnlyDigits(cnpjSoftHouse);
+            email = ParseUtil.CleanInvisibles(email);
+            emailSoft = ParseUtil.CleanInvisibles(emailSoft);
+
+            // Se SoftHouse vier com 14 dígitos, validar DV (evita retorno MS1020)
+            if (!string.IsNullOrWhiteSpace(cnpjSoftHouse) && cnpjSoftHouse.Length == 14 && !ParseUtil.IsValidCnpj(cnpjSoftHouse))
+                throw new ArgumentException($"cnpjSoftHouse inválido (dígitos verificadores). Lido: '{cnpjSoftHouse}'", nameof(cnpjSoftHouse));
 
             const byte tpInsc = 1; // CNPJ
             var evtId = EventIdGenerator.Generate(tpInsc, nrInsc);

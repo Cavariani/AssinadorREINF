@@ -64,28 +64,28 @@ namespace REINFSignerPedroV2.Excel
                 rowNum++;
                 if (rowNum == 1) continue; // cabeçalho
 
-                string Get(string col) => row.Cell(col).GetString()?.Trim() ?? "";
+                string Get(string col) => ParseUtil.CleanInvisibles(row.Cell(col).GetString());
 
                 var r = new RowR1000
                 {
-                    Cnpj = OnlyDigits(Get("A")),
-                    IniValid = NormalizeYearMonth(Get("B")),
+                    Cnpj = ParseUtil.OnlyDigits(Get("A")),
+                    IniValid = ParseUtil.NormalizeYearMonth(Get("B")),
                     NmCtt = Get("C"),
-                    CpfCtt = OnlyDigits(Get("D")),
-                    FoneFixo = OnlyDigits(Get("E")),
+                    CpfCtt = ParseUtil.OnlyDigits(Get("D")),
+                    FoneFixo = ParseUtil.OnlyDigits(Get("E")),
                     Email = Get("F"),
 
-                    FoneCel = OnlyDigits(Get("G")),
-                    ClassTrib = OnlyDigits(Get("H")),
-                    IndEscrituracao = OnlyDigits(Get("I")),
-                    IndDesoneracao = OnlyDigits(Get("J")),
-                    IndAcordoIsenMulta = OnlyDigits(Get("K")),
-                    IndSitPJ = OnlyDigits(Get("L")),
+                    FoneCel = ParseUtil.OnlyDigits(Get("G")),
+                    ClassTrib = ParseUtil.OnlyDigits(Get("H")),
+                    IndEscrituracao = ParseUtil.OnlyDigits(Get("I")),
+                    IndDesoneracao = ParseUtil.OnlyDigits(Get("J")),
+                    IndAcordoIsenMulta = ParseUtil.OnlyDigits(Get("K")),
+                    IndSitPJ = ParseUtil.OnlyDigits(Get("L")),
 
-                    CnpjSoftHouse = OnlyDigits(Get("M")),
+                    CnpjSoftHouse = ParseUtil.OnlyDigits(Get("M")),
                     RazaoSoftHouse = Get("N"),
                     NomeContSoft = Get("O"),
-                    TelefoneSoft = OnlyDigits(Get("P")),
+                    TelefoneSoft = ParseUtil.OnlyDigits(Get("P")),
                     EmailSoft = Get("Q"),
                 };
 
@@ -99,13 +99,18 @@ namespace REINFSignerPedroV2.Excel
                     string.IsNullOrWhiteSpace(r.Email);
                 if (allEmpty) continue;
 
-                // validações básicas
+                // validações básicas (não bloqueiam a planilha inteira; apenas avisam e pulam a linha com erro)
                 var errs = new List<string>();
                 if (!(r.Cnpj.Length == 8 || r.Cnpj.Length == 14))
                     errs.Add("CNPJ deve ter 8 ou 14 dígitos");
+                if (r.Cnpj.Length == 14 && !ParseUtil.IsValidCnpj(r.Cnpj))
+                    errs.Add("CNPJ inválido (DV)");
 
-                if (!string.IsNullOrWhiteSpace(r.CpfCtt) && r.CpfCtt.Length != 11)
-                    errs.Add("CPF != 11 dígitos");
+                if (!string.IsNullOrWhiteSpace(r.CpfCtt))
+                {
+                    if (r.CpfCtt.Length != 11 || !ParseUtil.IsValidCpf(r.CpfCtt))
+                        errs.Add("CPF do contato inválido (11 dígitos com DV)");
+                }
 
                 if (string.IsNullOrWhiteSpace(r.IniValid) || r.IniValid.Length != 7 || r.IniValid[4] != '-')
                     errs.Add("iniValid inválido (esperado YYYY-MM)");
@@ -143,30 +148,6 @@ namespace REINFSignerPedroV2.Excel
                 Norm(s.Name).IndexOf(wn, StringComparison.OrdinalIgnoreCase) >= 0);
 
             return ws;
-        }
-
-        // ===== utils locais (sem depender do Builder) =====
-        private static string OnlyDigits(string? s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            var sb = new StringBuilder(s.Length);
-            foreach (var ch in s) if (ch is >= '0' and <= '9') sb.Append(ch);
-            return sb.ToString();
-        }
-
-        private static string NormalizeYearMonth(string? s)
-        {
-            if (string.IsNullOrWhiteSpace(s)) return "";
-            var t = s.Trim().Replace("/", "-");
-            var parts = t.Split('-', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 2)
-            {
-                if (parts[0].Length == 4 && int.TryParse(parts[0], out var y) && int.TryParse(parts[1], out var m) && m is >= 1 and <= 12)
-                    return $"{y:D4}-{m:D2}";
-                if (parts[1].Length == 4 && int.TryParse(parts[1], out y) && int.TryParse(parts[0], out m) && m is >= 1 and <= 12)
-                    return $"{y:D4}-{m:D2}";
-            }
-            return s.Trim();
         }
     }
 }
